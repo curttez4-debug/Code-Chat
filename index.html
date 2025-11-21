@@ -32,6 +32,14 @@
             content: ""; position: absolute; top: 0; left: -8px; width: 0; height: 0;
             border-top: 10px solid #ffffff; border-left: 10px solid transparent;
         }
+
+        /* MOBILE HEIGHT FIX: Ensures the app takes up the correct viewport height */
+        @media (max-width: 767px) {
+            .h-screen-mobile {
+                /* Use custom property set by JavaScript */
+                height: calc(var(--vh, 1vh) * 100);
+            }
+        }
     </style>
 </head>
 <body class="bg-gray-100 h-screen w-screen overflow-hidden flex items-center justify-center font-sans">
@@ -54,15 +62,17 @@
                     <button onclick="generateRandomCode()" class="absolute right-2 top-2 text-gray-400 hover:text-green-600 p-1 text-xs"><i class="fas fa-random"></i></button>
                 </div>
             </div>
-            <button id="start-btn" class="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-3 rounded-lg shadow transition flex justify-center items-center gap-2">
-                <span>Start Chatting</span>
+            <!-- UPDATED BUTTON: Disabled until auth completes -->
+            <button id="start-btn" disabled class="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-3 rounded-lg shadow transition flex justify-center items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                <span>Connecting...</span>
             </button>
             <p id="login-error" class="text-red-500 text-xs text-center hidden"></p>
         </div>
     </div>
 
     <!-- CHAT SCREEN -->
-    <div id="chat-screen" class="w-full h-full md:h-[90vh] md:w-[90vw] md:max-w-4xl bg-white shadow-2xl relative flex flex-col hidden md:rounded-lg overflow-hidden">
+    <!-- Added h-screen-mobile class for the viewport height fix -->
+    <div id="chat-screen" class="w-full h-full h-screen-mobile md:h-[90vh] md:w-[90vw] md:max-w-4xl bg-white shadow-2xl relative flex flex-col hidden md:rounded-lg overflow-hidden">
         <!-- Header -->
         <div class="bg-[#008069] px-4 py-3 flex justify-between items-center text-white shadow-md z-10">
             <div class="flex items-center gap-3">
@@ -75,7 +85,7 @@
                 </div>
             </div>
             <div class="flex items-center gap-4">
-                <button onclick="leaveChat()" class="text-white opacity-80 hover:opacity-100"><i class="fas fa-sign-out-alt"></i></button>
+                <button id="leave-chat-button" onclick="leaveChat()" class="text-white opacity-80 hover:opacity-100"><i class="fas fa-sign-out-alt"></i></button>
             </div>
         </div>
 
@@ -88,6 +98,18 @@
                 <input type="text" id="message-input" class="flex-1 bg-transparent outline-none text-gray-700 placeholder-gray-400" placeholder="Type a message" autocomplete="off">
             </div>
             <button id="send-btn" class="bg-[#00a884] hover:bg-[#008f6f] text-white p-3 rounded-full shadow-md w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center"><i class="fas fa-paper-plane text-sm"></i></button>
+        </div>
+    </div>
+    
+    <!-- Confirmation Modal Structure (Replacement for window.confirm) -->
+    <div id="modal-container" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50 transition-opacity duration-300">
+        <div id="leave-chat-modal" class="bg-white p-6 rounded-xl shadow-2xl w-full max-w-xs transform scale-100 transition-transform duration-300">
+            <p class="text-lg font-semibold mb-4 text-gray-800" id="modal-text">Are you sure you want to leave this chat room?</p>
+            <p class="text-sm text-gray-600 mb-6">You will need to re-enter your details to rejoin.</p>
+            <div class="flex justify-end space-x-3">
+                <button id="modal-cancel" class="px-4 py-2 text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-lg font-medium transition">Cancel</button>
+                <button id="modal-confirm" class="px-4 py-2 text-white bg-red-600 hover:bg-red-700 rounded-lg font-medium transition">Leave</button>
+            </div>
         </div>
     </div>
 
@@ -120,7 +142,7 @@
                 storageBucket: "b-app-chat.firebasestorage.app",
                 messagingSenderId: "58136653018",
                 appId: "1:58136653018:web:3ed80a711a96096e4889e3",
-                measurementId: "G-M4ZFXVYRL3" // Added for completeness, Firebase won't require it for the chat
+                measurementId: "G-M4ZFXVYRL3" 
             };
         }
 
@@ -152,12 +174,35 @@
         const usernameInput = document.getElementById('username-input');
         const roomInput = document.getElementById('room-code-input');
         const startBtn = document.getElementById('start-btn');
+        const startBtnSpan = startBtn.querySelector('span'); 
         const loginError = document.getElementById('login-error');
         const messagesContainer = document.getElementById('messages-container');
         const messageInput = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
         const displayCode = document.getElementById('display-code');
         const headerTitle = document.getElementById('header-title');
+
+        // --- Modal Elements ---
+        const modalContainer = document.getElementById('modal-container');
+        const modalCancelBtn = document.getElementById('modal-cancel');
+        const modalConfirmBtn = document.getElementById('modal-confirm');
+
+        // --- Utility Functions ---
+        const setAppHeight = () => {
+            // Fixes the 100vh issue on mobile where the address bar changes the viewport height
+            const vh = window.innerHeight * 0.01;
+            document.documentElement.style.setProperty('--vh', `${vh}px`);
+        };
+        // Call on load and resize to ensure correct mobile height
+        window.addEventListener('load', setAppHeight);
+        window.addEventListener('resize', setAppHeight);
+        setAppHeight(); // Initial call
+
+        const escapeHtml = (unsafe) => {
+            return unsafe.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        }
+
+        const scrollToBottom = () => { messagesContainer.scrollTop = messagesContainer.scrollHeight; }
 
         // --- Authentication ---
         const initAuth = async () => {
@@ -169,7 +214,8 @@
                 }
             } catch (error) {
                 console.error("Auth Error:", error);
-                loginError.innerHTML = `Connection failed. Check console for details.`;
+                startBtnSpan.textContent = 'Connection Failed!'; 
+                loginError.innerHTML = `Connection failed. Check your browser console (F12) and ensure Anonymous Authentication is enabled in Firebase.`;
                 loginError.classList.remove('hidden');
             }
         };
@@ -178,6 +224,7 @@
             if (user) {
                 currentUser = user;
                 startBtn.removeAttribute('disabled');
+                startBtnSpan.textContent = 'Start Chatting'; 
             }
         });
 
@@ -193,7 +240,7 @@
             }
 
             if (!currentUser) {
-                loginError.innerHTML = `Connecting...`;
+                loginError.innerHTML = `Authenticating... Please wait or check connection status.`;
                 loginError.classList.remove('hidden');
                 return;
             }
@@ -227,8 +274,11 @@
                 scrollToBottom();
             } catch (error) {
                 console.error("Error sending:", error);
-                // Custom alert for Firebase issues
-                alert("Failed to send. Ensure your Firebase Firestore rules allow public write access (Test Mode).");
+                const sendError = document.createElement('div');
+                sendError.className = 'text-red-500 text-xs text-center my-2';
+                sendError.textContent = 'Failed to send message. Check Firestore Rules (should allow write access).';
+                messagesContainer.appendChild(sendError);
+                scrollToBottom();
             }
         };
 
@@ -281,11 +331,23 @@
             scrollToBottom();
         };
 
-        const escapeHtml = (unsafe) => {
-            return unsafe.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        // --- Custom Modal Logic ---
+        window.leaveChat = () => { 
+            // Show the custom modal instead of window.confirm
+            modalContainer.classList.remove('hidden');
+            modalContainer.classList.add('flex');
         }
+        
+        modalCancelBtn.addEventListener('click', () => {
+            modalContainer.classList.add('hidden');
+            modalContainer.classList.remove('flex');
+        });
 
-        const scrollToBottom = () => { messagesContainer.scrollTop = messagesContainer.scrollHeight; }
+        modalConfirmBtn.addEventListener('click', () => {
+            // This is the actual leave action
+            location.reload(); 
+        });
+
 
         window.generateRandomCode = () => { roomInput.value = Math.floor(10000 + Math.random() * 90000); };
         window.copyRoomCode = () => {
@@ -301,8 +363,6 @@
             displayCode.innerText = "Copied!";
             setTimeout(() => displayCode.innerText = originalText, 1500);
         };
-
-        window.leaveChat = () => { if(confirm("Leave this chat room?")) location.reload(); }
 
         initAuth();
     </script>
